@@ -36,10 +36,12 @@ rule_line() {
   rule_line charge_control_end_threshold
   rule_line charge_control_start_threshold
   rule_line charge_types
+  printf 'ACTION=="add|change", SUBSYSTEM=="drivers", KERNEL=="acer-wmi-battery", TEST=="health_mode", RUN+="/usr/bin/chown %s /sys%%p/health_mode", RUN+="/usr/bin/chmod u+w,g-w,o-w /sys%%p/health_mode"\n' "$uid"
 } >"$RULE.tmp"
 chmod 0644 "$RULE.tmp"
 mv "$RULE.tmp" "$RULE"
 
 udevadm control --reload
 udevadm trigger --subsystem-match=power_supply --action=change
+udevadm trigger --type=subsystems --subsystem-match=drivers --sysname-match=acer-wmi-battery --action=change
 udevadm settle --timeout=10

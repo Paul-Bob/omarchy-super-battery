@@ -67,4 +67,29 @@ empty=$(mktemp -d)
 check "desktop with no battery: unsupported" $'kind\tnone' "$(run "$empty" status)"
 rm -rf "$empty"
 
+# An Acer laptop using the acer-wmi-battery driver (health_mode: 0 or 1).
+acer=$(mktemp -d)
+mkdir -p "$acer/BAT1"
+echo Battery >"$acer/BAT1/type"
+acer_health=$(mktemp)
+echo 0 >"$acer_health"
+
+run_acer() { SUPER_BATTERY_SYSFS="$1" SUPER_BATTERY_ACER_HEALTH="$2" "$script" "${@:3}" 2>&1; }
+
+check "acer health_mode=0: status" $'kind\ttypes\nvalue\tStandard\nwritable\t1\nbattery\tacer-wmi-battery' "$(run_acer "$acer" "$acer_health" status)"
+check "acer --help shows allowed modes" "usage: charge-limit status | set {Standard|Long_Life}" "$(run_acer "$acer" "$acer_health" --help)"
+run_acer "$acer" "$acer_health" set Long_Life >/dev/null
+check "acer: set Long_Life writes 1" "1" "$(<"$acer_health")"
+check "acer health_mode=1: status" $'kind\ttypes\nvalue\tLong_Life\nwritable\t1\nbattery\tacer-wmi-battery' "$(run_acer "$acer" "$acer_health" status)"
+run_acer "$acer" "$acer_health" set Standard >/dev/null
+check "acer: set Standard writes 0" "0" "$(<"$acer_health")"
+check "acer: a number is refused" "charge-limit: mode must be Long_Life or Standard, got '80'" "$(run_acer "$acer" "$acer_health" set 80)"
+chmod a-w "$acer_health"
+check "acer not writable: status says so" "0" "$(run_acer "$acer" "$acer_health" status | awk -F'\t' '$1=="writable"{print $2}')"
+check "acer not writable: set explains setup" "charge-limit: not writable yet: run the one-time setup" "$(run_acer "$acer" "$acer_health" set Long_Life)"
+chmod u+w "$acer_health"
+echo -1 >"$acer_health"
+check "acer health_mode=-1: unsupported" $'kind\tnone' "$(run_acer "$acer" "$acer_health" status)"
+rm -rf "$acer" "$acer_health"
+
 (( failures == 0 )) && echo "ALL PASS" || { echo "$failures FAILED"; exit 1; }

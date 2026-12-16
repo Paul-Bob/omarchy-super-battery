@@ -5,16 +5,26 @@
 #   charge-limit set <value>   a percentage on threshold laptops,
 #                              Long_Life or Standard on conservation-mode ones
 #
-# Two kernel interfaces exist. charge_control_end_threshold takes any
+# Three kernel interfaces exist. charge_control_end_threshold takes any
 # percentage (ThinkPad, ASUS, Dell, Framework...). charge_types offers named
 # modes; Lenovo IdeaPad and Legion expose their conservation mode there as
-# Long_Life, with the cap chosen by the firmware. The number is preferred
-# when a laptop has both.
+# Long_Life, with the cap chosen by the firmware. The out-of-tree
+# acer-wmi-battery driver exposes a binary health_mode file (0/1, 80% cap)
+# under /sys/bus/wmi/drivers/acer-wmi-battery/health_mode. The numeric
+# threshold is preferred when a laptop has both.
 #
 # SUPER_BATTERY_SYSFS points it at a fake power_supply tree for tests.
+# SUPER_BATTERY_ACER_HEALTH points it at a fake acer-wmi-battery health_mode file.
 set -euo pipefail
 
 root="${SUPER_BATTERY_SYSFS:-/sys/class/power_supply}"
+if [[ -n ${SUPER_BATTERY_ACER_HEALTH+x} ]]; then
+  acer_health="$SUPER_BATTERY_ACER_HEALTH"
+elif [[ -n ${SUPER_BATTERY_SYSFS+x} ]]; then
+  acer_health=""
+else
+  acer_health="/sys/bus/wmi/drivers/acer-wmi-battery/health_mode"
+fi
 
 fail() {
   echo "charge-limit: $*" >&2
@@ -35,6 +45,10 @@ find_battery() {
   return 1
 }
 
+acer_health_supported() {
+  [[ -n $acer_health && -r $acer_health ]] && [[ $(<"$acer_health") =~ ^[01]$ ]]
+}
+
 charge_types_offer_long_life() {
   [[ -r $1/charge_types ]] && [[ " $(tr -d '[]' <"$1/charge_types") " == *" Long_Life "* ]]
 }
@@ -47,38 +61,76 @@ current_charge_type() {
 
 status() {
   local battery
-  if ! battery=$(find_battery); then
-    printf 'kind\tnone\n'
+  if battery=$(find_battery); then
+    if [[ -e $battery/charge_control_end_threshold ]]; then
+      printf 'kind\tthreshold\nvalue\t%s\n' "$(<"$battery/charge_control_end_threshold")"
+      [[ -w $battery/charge_control_end_threshold ]] && printf 'writable\t1\n' || printf 'writable\t0\n'
+    else
+      printf 'kind\ttypes\nvalue\t%s\n' "$(current_charge_type "$battery")"
+      [[ -w $battery/charge_types ]] && printf 'writable\t1\n' || printf 'writable\t0\n'
+    fi
+    printf 'battery\t%s\n' "${battery##*/}"
     return 0
   fi
 
-  if [[ -e $battery/charge_control_end_threshold ]]; then
-    printf 'kind\tthreshold\nvalue\t%s\n' "$(<"$battery/charge_control_end_threshold")"
-    [[ -w $battery/charge_control_end_threshold ]] && printf 'writable\t1\n' || printf 'writable\t0\n'
-  else
-    printf 'kind\ttypes\nvalue\t%s\n' "$(current_charge_type "$battery")"
-    [[ -w $battery/charge_types ]] && printf 'writable\t1\n' || printf 'writable\t0\n'
+  if acer_health_supported; then
+    local val
+    val=$(<"$acer_health")
+    if [[ $val == "1" ]]; then
+      printf 'kind\ttypes\nvalue\tLong_Life\n'
+    else
+      printf 'kind\ttypes\nvalue\tStandard\n'
+    fi
+    [[ -w $acer_health ]] && printf 'writable\t1\n' || printf 'writable\t0\n'
+    printf 'battery\tacer-wmi-battery\n'
+    return 0
   fi
-  printf 'battery\t%s\n' "${battery##*/}"
+
+  printf 'kind\tnone\n'
 }
 
 set_limit() {
   local value="$1" battery
-  battery=$(find_battery) || fail "this laptop has no charge limit control"
-
-  if [[ -e $battery/charge_control_end_threshold ]]; then
-    [[ $value =~ ^[0-9]+$ ]] && (( value >= 50 && value <= 100 )) || fail "limit must be 50-100, got '$value'"
-    [[ -w $battery/charge_control_end_threshold ]] || fail "not writable yet: run the one-time setup"
-    printf '%s\n' "$value" >"$battery/charge_control_end_threshold"
-  else
-    [[ $value == Long_Life || $value == Standard ]] || fail "mode must be Long_Life or Standard, got '$value'"
-    [[ -w $battery/charge_types ]] || fail "not writable yet: run the one-time setup"
-    printf '%s\n' "$value" >"$battery/charge_types"
+  if battery=$(find_battery); then
+    if [[ -e $battery/charge_control_end_threshold ]]; then
+      [[ $value =~ ^[0-9]+$ ]] && (( value >= 50 && value <= 100 )) || fail "limit must be 50-100, got '$value'"
+      [[ -w $battery/charge_control_end_threshold ]] || fail "not writable yet: run the one-time setup"
+      printf '%s\n' "$value" >"$battery/charge_control_end_threshold"
+    else
+      [[ $value == Long_Life || $value == Standard ]] || fail "mode must be Long_Life or Standard, got '$value'"
+      [[ -w $battery/charge_types ]] || fail "not writable yet: run the one-time setup"
+      printf '%s\n' "$value" >"$battery/charge_types"
+    fi
+    return 0
   fi
+
+  if acer_health_supported; then
+    [[ $value == Long_Life || $value == Standard ]] || fail "mode must be Long_Life or Standard, got '$value'"
+    [[ -w $acer_health ]] || fail "not writable yet: run the one-time setup"
+    if [[ $value == Long_Life ]]; then
+      printf '1\n' >"$acer_health"
+    else
+      printf '0\n' >"$acer_health"
+    fi
+    return 0
+  fi
+
+  fail "this laptop has no charge limit control"
+}
+
+usage() {
+  local kind
+  kind=$(status | awk -F'\t' '$1=="kind"{print $2}')
+  case "$kind" in
+    types)     echo "usage: charge-limit status | set {Standard|Long_Life}" ;;
+    threshold) echo "usage: charge-limit status | set <50-100>" ;;
+    *)         echo "usage: charge-limit status | set {<50-100>|Standard|Long_Life}" ;;
+  esac
 }
 
 case "${1:-}" in
+  -h|--help) usage ;;
   status) status ;;
-  set) (( $# == 2 )) || fail "usage: charge-limit set <value>"; set_limit "$2" ;;
-  *) fail "usage: charge-limit status | set <value>" ;;
+  set) (( $# == 2 )) || fail "$(usage)"; set_limit "$2" ;;
+  *) fail "$(usage)" ;;
 esac
