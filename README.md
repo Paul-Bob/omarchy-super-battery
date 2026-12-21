@@ -95,8 +95,10 @@ Laptops offer one of two kinds, and the popup shows whichever yours has:
 
 - **A percentage** (ThinkPad, ASUS, Dell, Framework, and others): pick 50–100%
   in steps of 5.
-- **Conservation mode** (Lenovo IdeaPad and Legion, Acer with `acer-wmi-battery`):
-  on or off. The firmware picks the level (80% on Acer, 60% on most Lenovo models).
+- **Conservation mode** (Lenovo IdeaPad and Legion, and Acer): on or off. The
+  firmware picks the level, 80% on Acer and 60% on most Lenovo models. Acer
+  laptops also need the [`acer-wmi-battery`](https://github.com/frederik-h/acer-wmi-battery)
+  module, which does not ship with the kernel, so install and load it first.
 
 Changing it needs root once. The first time, the popup shows **Set up**, which
 asks for your password and installs one udev rule,
