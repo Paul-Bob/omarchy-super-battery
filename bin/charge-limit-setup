@@ -24,8 +24,9 @@ user=$(id -un "$uid") || fail "no user with uid $uid"
 [[ $user =~ ^[a-z_][a-z0-9_-]*$ ]] || fail "unexpected user name '$user'"
 
 # One line per file and no shell: udev expands $-sequences inside RUN, and
-# TEST keeps each line to batteries that actually have that file. chmod also
-# takes away the group write access an earlier version of this rule gave.
+# TEST keeps each line to devices that actually have that file (batteries, or
+# the acer-wmi-battery driver). chmod also takes away the group write access
+# an earlier version of this rule gave.
 rule_line() {
   printf 'ACTION=="add|change", SUBSYSTEM=="power_supply", ATTR{type}=="Battery", TEST=="%s", RUN+="/usr/bin/chown %s /sys%%p/%s", RUN+="/usr/bin/chmod u+w,g-w,o-w /sys%%p/%s"\n' "$1" "$uid" "$1" "$1"
 }

@@ -10,8 +10,9 @@
 # modes; Lenovo IdeaPad and Legion expose their conservation mode there as
 # Long_Life, with the cap chosen by the firmware. The out-of-tree
 # acer-wmi-battery driver exposes a binary health_mode file (0/1, 80% cap)
-# under /sys/bus/wmi/drivers/acer-wmi-battery/health_mode. The numeric
-# threshold is preferred when a laptop has both.
+# under /sys/bus/wmi/drivers/acer-wmi-battery/health_mode. A battery's own
+# control comes first, the number before charge_types when it has both, and
+# health_mode is used only when no battery has one.
 #
 # SUPER_BATTERY_SYSFS points it at a fake power_supply tree for tests.
 # SUPER_BATTERY_ACER_HEALTH points it at a fake acer-wmi-battery health_mode file.

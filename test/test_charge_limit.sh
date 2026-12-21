@@ -90,6 +90,16 @@ check "acer not writable: set explains setup" "charge-limit: not writable yet: r
 chmod u+w "$acer_health"
 echo -1 >"$acer_health"
 check "acer health_mode=-1: unsupported" $'kind\tnone' "$(run_acer "$acer" "$acer_health" status)"
+echo 2 >"$acer_health"
+check "acer health_mode=2: unsupported" $'kind\tnone' "$(run_acer "$acer" "$acer_health" status)"
+
+# A battery with its own control wins over health_mode, and health_mode is left alone.
+echo "[Standard] Long_Life" >"$acer/BAT1/charge_types"
+echo 0 >"$acer_health"
+check "battery control wins over acer health_mode" $'kind\ttypes\nvalue\tStandard\nwritable\t1\nbattery\tBAT1' "$(run_acer "$acer" "$acer_health" status)"
+run_acer "$acer" "$acer_health" set Long_Life >/dev/null
+check "battery control wins: set writes charge_types" "Long_Life" "$(<"$acer/BAT1/charge_types")"
+check "battery control wins: health_mode untouched" "0" "$(<"$acer_health")"
 rm -rf "$acer" "$acer_health"
 
 (( failures == 0 )) && echo "ALL PASS" || { echo "$failures FAILED"; exit 1; }
