@@ -802,7 +802,7 @@ Panel {
 
             DetailLabel {
               visible: parent.status.kind === "types"
-              text: "This laptop has a conservation mode instead of a number: its firmware holds the battery at a fixed level (60% on most Lenovo models) to make it last longer."
+              text: "This laptop has a conservation mode instead of a number: its firmware holds the battery at a fixed level (80% on Acer, 60% on most Lenovo models) to make it last longer."
             }
 
             DetailLabel {
